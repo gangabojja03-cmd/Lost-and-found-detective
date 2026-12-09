@@ -118,12 +118,39 @@ export async function getActiveSessionProfile() {
     id: authUser.id,
     name: profile?.full_name || authUser.user_metadata?.full_name || authUser.email || authUser.phone || "Campus Member",
     identifier: authUser.email || authUser.phone || "Supabase User",
-    provider: authUser.app_metadata?.provider === "google" ? "Google (Supabase)" : "Phone OTP (Supabase)",
+    provider: authUser.app_metadata?.provider === "google"
+      ? "Google (Supabase)"
+      : authUser.app_metadata?.provider === "phone"
+        ? "Phone OTP (Supabase)"
+        : "Email & Password (Supabase)",
     role: profile?.role === "staff" || profile?.role === "admin" ? "Campus Staff / Finder Reviewer" : "Student",
     isStaff: profile?.role === "staff" || profile?.role === "admin",
     isSupabase: true,
     campus: profile?.campus || "north"
   };
+}
+
+export async function signInWithEmailSupabase(email, password) {
+  const supabase = await getSupabaseClient();
+  if (!supabase) throw new Error("Supabase is not configured.");
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  return data;
+}
+
+export async function signUpWithEmailSupabase(email, password, fullName = "") {
+  const supabase = await getSupabaseClient();
+  if (!supabase) throw new Error("Supabase is not configured.");
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: {
+      data: { full_name: fullName || email.split("@")[0] },
+      emailRedirectTo: window.location.origin + window.location.pathname
+    }
+  });
+  if (error) throw error;
+  return data;
 }
 
 export async function signInWithGoogleSupabase() {
@@ -158,6 +185,8 @@ export async function verifyPhoneOtpSupabase(phoneE164, token) {
   if (error) throw error;
   return data;
 }
+
+export async function signInWithGoogleSupabase() {
 
 export async function signOutSupabase() {
   const supabase = await getSupabaseClient();
