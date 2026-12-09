@@ -108,7 +108,7 @@ export function renderLoginView(state) {
         <section class="login-card" aria-label="Sign in to Lost & Found Detective">
           <div class="login-card-header">
             <h2>Sign in to Campus Portal</h2>
-            <p>Choose Gmail or phone verification to access your campus dashboard.</p>
+            <p>Sign in with your Google account to access your campus dashboard.</p>
           </div>
 
           <div class="callout ${state.supabaseConfigured ? "callout-success" : "callout-info"}" role="note">
@@ -120,31 +120,6 @@ export function renderLoginView(state) {
             </div>
           </div>
 
-          <div class="auth-tabs" role="tablist" aria-label="Sign-in method">
-            <button
-              type="button"
-              role="tab"
-              aria-selected="${isGoogle}"
-              class="auth-tab ${isGoogle ? "active" : ""}"
-              data-action="switch-auth-tab"
-              data-tab="google"
-            >
-              <span>G</span>
-              <span>Continue with Google</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected="${!isGoogle}"
-              class="auth-tab ${!isGoogle ? "active" : ""}"
-              data-action="switch-auth-tab"
-              data-tab="phone"
-            >
-              <span>📱</span>
-              <span>Continue with phone</span>
-            </button>
-          </div>
-
           ${state.authError ? `<div class="callout callout-danger" role="alert"><strong>Error:</strong> ${escapeHtml(state.authError)}</div>` : ""}
           ${state.authSuccess ? `<div class="callout callout-success" role="status"><strong>Success:</strong> ${escapeHtml(state.authSuccess)}</div>` : ""}
 
@@ -153,14 +128,10 @@ export function renderLoginView(state) {
               <span class="badge ${state.providerStatus.googleEnabled ? "badge-verified" : "badge-review"}">
                 Google OAuth: ${state.providerStatus.googleEnabled ? "Enabled" : "Needs Dashboard Setup"}
               </span>
-              <span class="badge ${state.providerStatus.phoneEnabled ? "badge-verified" : "badge-review"}">
-                Phone SMS OTP: ${state.providerStatus.phoneEnabled ? "Enabled" : "Needs Dashboard Setup"}
-              </span>
             </div>
           ` : ""}
 
-          ${isGoogle ? `
-            <form id="google-login-form" class="form-group" style="gap: 1rem;">
+          <form id="google-login-form" class="form-group" style="gap: 1rem;">
               ${state.supabaseConfigured ? `
                 <p style="margin:0; font-size:0.88rem; font-weight:600; color:var(--text-secondary);">
                   Sign in with your Google account via Supabase OAuth.
@@ -201,83 +172,6 @@ export function renderLoginView(state) {
                     : "Continue with Google (Demo)"}
               </button>
             </form>
-          ` : `
-            <div class="form-group" style="gap: 1rem;">
-              <form id="phone-send-form" class="form-group" style="gap: 0.9rem;">
-                <div class="form-group">
-                  <label class="form-label" for="phone-number-input">
-                    <span>Phone Number</span>
-                    <span class="label-hint">Country code + number</span>
-                  </label>
-                  <div class="phone-input-group">
-                    <select id="phone-country-select" name="phoneCountry" class="form-control" aria-label="Country code">
-                      <option value="+1" ${state.phoneCountry === "+1" ? "selected" : ""}>🇺🇸 +1</option>
-                      <option value="+44" ${state.phoneCountry === "+44" ? "selected" : ""}>🇬🇧 +44</option>
-                      <option value="+91" ${state.phoneCountry === "+91" ? "selected" : ""}>🇮🇳 +91</option>
-                      <option value="+61" ${state.phoneCountry === "+61" ? "selected" : ""}>🇦🇺 +61</option>
-                      <option value="+49" ${state.phoneCountry === "+49" ? "selected" : ""}>🇩🇪 +49</option>
-                    </select>
-                    <input
-                      id="phone-number-input"
-                      name="phoneNumber"
-                      type="tel"
-                      class="form-control"
-                      value="${escapeHtml(state.phoneNumber)}"
-                      placeholder="555 234 8910"
-                      required
-                    />
-                  </div>
-                </div>
-                ${state.supabaseConfigured ? `
-                  ${state.providerStatus?.checked && !state.providerStatus.phoneEnabled ? `
-                    <p style="margin:0; font-size:0.84rem; font-weight:600; color:var(--text-muted);">
-                      Phone SMS logins are currently disabled in Supabase Dashboard (provider: ${escapeHtml(state.providerStatus.smsProvider || "none")}).
-                    </p>
-                  ` : ""}
-                ` : `
-                  <div style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-                    <button type="button" class="btn btn-ghost btn-sm" data-action="fill-demo-phone">
-                      Fill Demo Number (555-234-8910)
-                    </button>
-                  </div>
-                `}
-                <button type="submit" class="btn btn-secondary btn-lg" ${state.authLoading ? "disabled" : ""}>
-                  ${state.authLoading && !state.otpSent
-                    ? "Sending Code..."
-                    : state.otpSent
-                      ? (state.supabaseConfigured ? "Resend Verification Code" : "Resend Demo Code")
-                      : (state.supabaseConfigured ? "Send Verification Code" : "Send Verification Code (Demo)")}
-                </button>
-              </form>
-
-              ${state.otpSent ? `
-                <form id="phone-verify-form" class="form-group" style="gap: 0.85rem; padding-top: 0.75rem; border-top: 2px solid var(--border-subtle);">
-                  <div class="form-group">
-                    <label class="form-label" for="otp-code-input">
-                      <span>One-Time Verification Code</span>
-                      <span class="label-hint">${state.supabaseConfigured ? "Enter 6-digit SMS code" : `Demo OTP: ${state.demoOtpCode}`}</span>
-                    </label>
-                    <input
-                      id="otp-code-input"
-                      name="otpCode"
-                      type="text"
-                      inputmode="numeric"
-                      maxlength="6"
-                      class="form-control"
-                      value="${escapeHtml(state.otpInput)}"
-                      placeholder="${state.supabaseConfigured ? "Enter 6-digit SMS code" : "Enter 6-digit code (482910)"}"
-                      required
-                    />
-                  </div>
-                  <button type="submit" class="btn btn-primary btn-lg" ${state.authLoading ? "disabled" : ""}>
-                    ${state.authLoading
-                      ? "Verifying Code..."
-                      : (state.supabaseConfigured ? "Verify & Sign In" : "Verify & Sign In (Demo)")}
-                  </button>
-                </form>
-              ` : ""}
-            </div>
-          `}
         </section>
       </main>
     </div>
