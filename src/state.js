@@ -1,5 +1,20 @@
 import { BUILDINGS, createInitialData, findNearestBuilding, PICKUP_LOCATIONS } from "./data.js";
 import { findPotentialMatchesForReport, runIntakeCheck } from "./matching.js";
+import {
+  consumeOAuthCallbackError,
+  createReportSupabase,
+  getActiveSessionProfile,
+  getAuthProviderStatus,
+  getSupabaseClient,
+  isSupabaseConfigured,
+  sendPhoneOtpSupabase,
+  signInWithGoogleSupabase,
+  signOutSupabase,
+  submitVerificationResponsesSupabase,
+  updateMatchDecisionSupabase,
+  upsertHandoffSupabase,
+  verifyPhoneOtpSupabase
+} from "./supabase.js";
 
 const STORAGE_KEY = "lfd_app_state_v1";
 const THEME_KEY = "lfd_theme";
@@ -87,6 +102,8 @@ export function createStore() {
       matchStrength: "all"
     },
     // Login UI state
+    supabaseConfigured: false,
+    providerStatus: { checked: false, googleEnabled: false, phoneEnabled: false, smsProvider: "" },
     authTab: "google", // "google" | "phone"
     authLoading: false,
     authError: "",
@@ -135,6 +152,12 @@ export function createStore() {
   function setCampus(campusId) {
     state.selectedCampus = campusId;
     notify();
+    if (state.supabaseConfigured) {
+      const updated = state.matches.find((m) => m.id === matchId);
+      if (updated) {
+        updateMatchDecisionSupabase(matchId, updated.verificationStatus, updated.reviewerNotes).catch(() => {});
+      }
+    }
   }
 
   function setView(view, options = {}) {
@@ -155,6 +178,12 @@ export function createStore() {
   function updateFilter(key, value) {
     state.filters[key] = value;
     notify();
+    if (state.supabaseConfigured) {
+      const updated = state.matches.find((m) => m.id === matchId);
+      if (updated) {
+        updateMatchDecisionSupabase(matchId, updated.verificationStatus, updated.reviewerNotes).catch(() => {});
+      }
+    }
   }
 
   function clearFilters() {
@@ -167,9 +196,29 @@ export function createStore() {
       matchStrength: "all"
     };
     notify();
+    if (state.supabaseConfigured) {
+      const updated = state.matches.find((m) => m.id === matchId);
+      if (updated) {
+        updateMatchDecisionSupabase(matchId, updated.verificationStatus, updated.reviewerNotes).catch(() => {});
+      }
+    }
   }
 
-  function loginDemoGoogle(emailInput) {
+  async function loginDemoGoogle(emailInput) {
+    if (state.supabaseConfigured) {
+      state.authError = "";
+      state.authLoading = true;
+      notify();
+      try {
+        await signInWithGoogleSupabase();
+      } catch (err) {
+        state.authLoading = false;
+        state.authError = err?.message || "Supabase Google OAuth sign-in failed.";
+        notify();
+      }
+      return;
+    }
+
     const email = (emailInput || "").trim();
     state.authError = "";
     state.authSuccess = "";
@@ -216,7 +265,7 @@ export function createStore() {
     }, 550);
   }
 
-  function sendDemoOtp(country, phone) {
+  async function sendDemoOtp(country, phone) {
     const digits = (phone || "").replace(/\D/g, "");
     state.authError = "";
     state.authSuccess = "";
@@ -224,8 +273,25 @@ export function createStore() {
     state.phoneNumber = phone;
 
     if (digits.length < 7 || digits.length > 15) {
-      state.authError = "Enter a valid phone number (7–15 digits) to receive a demo verification code.";
+      state.authError = "Enter a valid phone number (7–15 digits) to receive a verification code.";
       notify();
+      return;
+    }
+
+    if (state.supabaseConfigured) {
+      state.authLoading = true;
+      notify();
+      try {
+        await sendPhoneOtpSupabase(`${country}${digits}`);
+        state.authLoading = false;
+        state.otpSent = true;
+        state.authSuccess = `Verification code sent via Supabase SMS to ${country}${digits}.`;
+        notify();
+      } catch (err) {
+        state.authLoading = false;
+        state.authError = err?.message || "Failed to send SMS OTP via Supabase.";
+        notify();
+      }
       return;
     }
 
@@ -241,7 +307,7 @@ export function createStore() {
     }, 550);
   }
 
-  function verifyDemoOtp(code) {
+  async function verifyDemoOtp(code) {
     const trimmed = (code || "").trim();
     state.authError = "";
     state.authSuccess = "";
@@ -249,6 +315,35 @@ export function createStore() {
     if (!/^\d{6}$/.test(trimmed)) {
       state.authError = "Please enter the 6-digit verification code.";
       notify();
+      return;
+    }
+
+    if (state.supabaseConfigured) {
+      state.authLoading = true;
+      notify();
+      try {
+        const digits = (state.phoneNumber || "").replace(/\D/g, "");
+        await verifyPhoneOtpSupabase(`${state.phoneCountry}${digits}`, trimmed);
+        const profile = await getActiveSessionProfile();
+        state.authLoading = false;
+        state.user = profile || {
+          id: "supabase-user",
+          name: "Campus Member",
+          identifier: `${state.phoneCountry}${digits}`,
+          provider: "Phone OTP (Supabase)",
+          role: "Student"
+        };
+        state.otpSent = false;
+        state.otpInput = "";
+        state.activeView = "dashboard";
+        notify();
+        window.scrollTo({ top: 0, behavior: "auto" });
+        showToast("Signed in via Supabase Phone OTP");
+      } catch (err) {
+        state.authLoading = false;
+        state.authError = err?.message || "Invalid or expired OTP code.";
+        notify();
+      }
       return;
     }
 
@@ -284,7 +379,12 @@ export function createStore() {
     }, 500);
   }
 
-  function signOut() {
+  async function signOut() {
+    if (state.supabaseConfigured) {
+      try {
+        await signOutSupabase();
+      } catch (e) {}
+    }
     state.user = null;
     state.showProfileMenu = false;
     state.showNotifications = false;
@@ -382,8 +482,17 @@ export function createStore() {
     }, 1100);
   }
 
-  function submitReport(formData) {
-    const id = `RPT-${Math.floor(1050 + Math.random() * 8900)}`;
+  async function submitReport(formData, file = null) {
+    let supabaseRecord = null;
+    if (state.supabaseConfigured) {
+      try {
+        supabaseRecord = await createReportSupabase(formData, file);
+      } catch (err) {
+        showToast(`Supabase sync warning: ${err?.message || "saved locally"}`);
+      }
+    }
+
+    const id = supabaseRecord?.inserted?.case_code || `RPT-${Math.floor(1050 + Math.random() * 8900)}`;
     const newReport = {
       id,
       type: formData.type,
@@ -398,7 +507,7 @@ export function createStore() {
       timeWindow: formData.timeWindow,
       status: "Open",
       artKey: formData.artKey || "backpack",
-      imageDataUrl: formData.imageDataUrl || "",
+      imageDataUrl: supabaseRecord?.signedUrl || formData.imageDataUrl || "",
       contactPreference: formData.contactPreference,
       privateContact: state.user?.identifier ? `${state.user.identifier} (hidden)` : "Masked account",
       reporterId: state.user?.id || "demo-user",
@@ -480,6 +589,9 @@ export function createStore() {
     });
 
     notify();
+    if (state.supabaseConfigured) {
+      submitVerificationResponsesSupabase(matchId, answersMap).catch(() => {});
+    }
     showToast("Verification answers submitted privately for review");
   }
 
@@ -561,6 +673,12 @@ export function createStore() {
     }
 
     notify();
+    if (state.supabaseConfigured) {
+      const updated = state.matches.find((m) => m.id === matchId);
+      if (updated) {
+        updateMatchDecisionSupabase(matchId, updated.verificationStatus, updated.reviewerNotes).catch(() => {});
+      }
+    }
   }
 
   function confirmPickupPlan(matchId, locationId, windowSlot) {
@@ -594,6 +712,9 @@ export function createStore() {
     });
 
     notify();
+    if (state.supabaseConfigured) {
+      upsertHandoffSupabase(matchId, { ...match.handoff, returned: false }).catch(() => {});
+    }
     showToast("Pickup location & time window confirmed!");
   }
 
@@ -642,6 +763,9 @@ export function createStore() {
     });
 
     notify();
+    if (state.supabaseConfigured) {
+      upsertHandoffSupabase(matchId, { ...(match.handoff || { locationName: "Campus Desk", window: "Confirmed" }), returned: true }).catch(() => {});
+    }
     showToast("Marked as Returned! Great recovery.");
   }
 
@@ -670,6 +794,47 @@ export function createStore() {
     notify();
     showToast("Demo data reset to initial campus sample");
   }
+
+  async function initSupabase() {
+    const callbackError = consumeOAuthCallbackError();
+    if (callbackError) {
+      state.authError = `Google sign-in error: ${callbackError}`;
+    }
+
+    state.supabaseConfigured = await isSupabaseConfigured();
+    if (state.supabaseConfigured) {
+      // Never retain a demo user when real Supabase credentials are configured
+      if (state.user && !state.user.isSupabase) {
+        state.user = null;
+      }
+
+      state.providerStatus = await getAuthProviderStatus();
+      const profile = await getActiveSessionProfile();
+      if (profile) {
+        state.user = profile;
+        state.reviewerMode = Boolean(profile.isStaff);
+      }
+      const supabase = await getSupabaseClient();
+      if (supabase) {
+        supabase.auth.onAuthStateChange(async (event, session) => {
+          if (event === "SIGNED_OUT" || !session?.user) {
+            state.user = null;
+            notify();
+            return;
+          }
+          const p = await getActiveSessionProfile();
+          if (p) {
+            state.user = p;
+            state.reviewerMode = Boolean(p.isStaff);
+            notify();
+          }
+        });
+      }
+    }
+    notify();
+  }
+
+  initSupabase();
 
   return {
     state,

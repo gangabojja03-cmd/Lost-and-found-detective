@@ -13,6 +13,7 @@ const store = createStore();
 const appRoot = document.getElementById("app");
 
 let reportDraft = createEmptyDraft("lost");
+let reportDraftFile = null;
 
 function createEmptyDraft(type = "lost") {
   return {
@@ -149,6 +150,7 @@ document.addEventListener("click", (event) => {
     case "start-report": {
       const type = target.dataset.reportType === "found" ? "found" : "lost";
       reportDraft = createEmptyDraft(type);
+      reportDraftFile = null;
       store.setView("report", { reportType: type });
       break;
     }
@@ -163,12 +165,14 @@ document.addEventListener("click", (event) => {
       syncDraftFromDom();
       reportDraft.artKey = target.dataset.art || "backpack";
       reportDraft.imageDataUrl = "";
+      reportDraftFile = null;
       renderApp();
       break;
 
     case "clear-draft-photo":
       syncDraftFromDom();
       reportDraft.imageDataUrl = "";
+      reportDraftFile = null;
       renderApp();
       break;
 
@@ -280,7 +284,7 @@ document.addEventListener("submit", (event) => {
 
   if (form.id === "google-login-form") {
     event.preventDefault();
-    const email = form.elements.googleEmail.value;
+    const email = form.elements.googleEmail?.value || "";
     store.state.googleEmail = email;
     store.loginDemoGoogle(email);
     return;
@@ -322,8 +326,12 @@ document.addEventListener("submit", (event) => {
       return;
     }
 
-    store.submitReport({ ...reportDraft });
+    store.submitReport(
+      { ...reportDraft, gpsLat: store.state.currentLocation?.lat, gpsLng: store.state.currentLocation?.lng },
+      reportDraftFile
+    );
     reportDraft = createEmptyDraft("lost");
+    reportDraftFile = null;
     return;
   }
 
@@ -380,6 +388,7 @@ document.addEventListener("change", (event) => {
   if (target.id === "rpt-photo-input" && target.files && target.files[0]) {
     syncDraftFromDom();
     const file = target.files[0];
+    reportDraftFile = file;
     const reader = new FileReader();
     reader.onload = () => {
       reportDraft.imageDataUrl = String(reader.result || "");

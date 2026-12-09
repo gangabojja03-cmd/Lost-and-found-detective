@@ -1,0 +1,4 @@
+{
+  "buildCommand": "node -e \"const fs=require('fs');const u=process.env.SUPABASE_URL||'';const k=process.env.SUPABASE_ANON_KEY||'';fs.writeFileSync('src/config.js','export const SUPABASE_CONFIG = '+JSON.stringify({SUPABASE_URL:u,SUPABASE_ANON_KEY:k},null,2)+';\\n');\"",
+  "outputDirectory": "."
+}
