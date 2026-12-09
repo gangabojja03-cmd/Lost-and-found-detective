@@ -257,6 +257,118 @@ export async function submitVerificationResponsesSupabase(matchId, questionAnswe
     .eq("id", matchId);
 }
 
+export async function fetchLiveCampusData(currentUserId, isStaff = false) {
+  const supabase = await getSupabaseClient();
+  if (!supabase) throw new Error("Supabase is not configured.");
+
+  const { data: reportRows, error: rptErr } = await supabase
+    .from("reports")
+    .select("id, case_code, reporter_id, type, title, category, description, distinguishing_public, campus, building, reported_date, time_window, status, photo_path, gps_lat, gps_lng, created_at")
+    .order("created_at", { ascending: false });
+
+  if (rptErr) throw rptErr;
+
+  const reports = await Promise.all(
+    (reportRows || []).map(async (row) => {
+      let signedUrl = "";
+      if (row.photo_path && (row.reporter_id === currentUserId || isStaff)) {
+        try {
+          const { data: signed } = await supabase.storage
+            .from("item-photos")
+            .createSignedUrl(row.photo_path, 3600);
+          signedUrl = signed?.signedUrl || "";
+        } catch (e) {}
+      }
+
+      return {
+        id: row.case_code || row.id,
+        dbId: row.id,
+        type: row.type,
+        title: row.title,
+        category: row.category,
+        description: row.description,
+        distinguishingPublic: row.distinguishing_public || "",
+        privateVerificationTruth: "",
+        campus: row.campus,
+        building: row.building,
+        date: row.reported_date,
+        timeWindow: row.time_window,
+        status: row.status,
+        artKey: "backpack",
+        imageDataUrl: signedUrl,
+        contactPreference: "In-app campus messaging only",
+        privateContact: "Protected",
+        reporterId: row.reporter_id,
+        reporterName: row.reporter_id === currentUserId ? "You" : "Campus Member",
+        createdAt: row.created_at
+      };
+    })
+  );
+
+  const { data: matchRows } = await supabase
+    .from("matches")
+    .select("id, case_code, lost_report_id, found_report_id, confidence, reasons, signals, verification_status, reviewer_notes, created_at")
+    .order("created_at", { ascending: false });
+
+  const { data: handoffRows } = await supabase
+    .from("handoffs")
+    .select("match_id, pickup_location, pickup_window, confirmed, returned, returned_at");
+
+  const handoffByMatch = new Map((handoffRows || []).map((h) => [h.match_id, h]));
+  const reportByDbId = new Map(reports.map((r) => [r.dbId, r]));
+
+  const matches = (matchRows || []).map((m) => {
+    const h = handoffByMatch.get(m.id);
+    const lostR = reportByDbId.get(m.lost_report_id);
+    const foundR = reportByDbId.get(m.found_report_id);
+    return {
+      id: m.case_code || m.id,
+      dbId: m.id,
+      lostReportId: lostR?.id || m.lost_report_id,
+      foundReportId: foundR?.id || m.found_report_id,
+      confidence: m.confidence,
+      reasons: m.reasons || [],
+      signals: m.signals || { visual: 70, description: 70, time: 70, location: 70 },
+      verificationStatus: m.verification_status,
+      returned: Boolean(h?.returned),
+      returnedAt: h?.returned_at || "",
+      questions: [
+        { id: "q1", prompt: "Describe a concealed mark, inner label, or distinguishing detail not visible publicly." }
+      ],
+      submittedAnswers: null,
+      reviewerNotes: m.reviewer_notes || "",
+      handoff: h
+        ? {
+            locationId: "lib-desk",
+            locationName: h.pickup_location,
+            window: h.pickup_window,
+            confirmed: Boolean(h.confirmed)
+          }
+        : null,
+      timeline: [
+        { role: "Intake agent", status: "Completed", summary: "Report logged in Supabase.", timestamp: "Synced" },
+        { role: "Matching agent", status: "Completed", summary: `Scored ${m.confidence}% candidate.`, timestamp: "Synced" },
+        { role: "Verification agent", status: m.verification_status === "Verified" ? "Completed" : "Active", summary: `Status: ${m.verification_status}`, timestamp: "Synced" },
+        { role: "Coordination agent", status: h?.returned ? "Completed" : "Waiting", summary: h?.confirmed ? `Pickup: ${h.pickup_location}` : "Pending verification", timestamp: "Synced" }
+      ]
+    };
+  });
+
+  return { reports, matches };
+}
+
+export async function subscribeToLiveReports(onChange) {
+  const supabase = await getSupabaseClient();
+  if (!supabase) return null;
+  const channel = supabase
+    .channel("live-campus-reports")
+    .on("postgres_changes", { event: "*", schema: "public", table: "reports" }, () => {
+      onChange();
+    })
+    .subscribe();
+  return channel;
+}
+
 export async function updateMatchDecisionSupabase(matchId, status, reviewerNotes) {
   const supabase = await getSupabaseClient();
   if (!supabase) return;

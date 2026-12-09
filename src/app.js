@@ -272,6 +272,10 @@ document.addEventListener("click", (event) => {
       store.resetDemoData();
       break;
 
+    case "reload-live-data":
+      store.loadLiveCampusData();
+      break;
+
     case "sign-out":
       store.signOut();
       break;

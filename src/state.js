@@ -3,6 +3,7 @@ import { findPotentialMatchesForReport, runIntakeCheck } from "./matching.js";
 import {
   consumeOAuthCallbackError,
   createReportSupabase,
+  fetchLiveCampusData,
   getActiveSessionProfile,
   getAuthProviderStatus,
   getSupabaseClient,
@@ -11,6 +12,7 @@ import {
   signInWithGoogleSupabase,
   signOutSupabase,
   submitVerificationResponsesSupabase,
+  subscribeToLiveReports,
   updateMatchDecisionSupabase,
   upsertHandoffSupabase,
   verifyPhoneOtpSupabase
@@ -103,6 +105,9 @@ export function createStore() {
     },
     // Login UI state
     supabaseConfigured: false,
+    isLiveDataMode: false,
+    liveDataLoading: false,
+    liveDataError: "",
     providerStatus: { checked: false, googleEnabled: false, phoneEnabled: false, smsProvider: "" },
     authTab: "google", // "google" | "phone"
     authLoading: false,
@@ -795,6 +800,29 @@ export function createStore() {
     showToast("Demo data reset to initial campus sample");
   }
 
+  let realtimeChannel = null;
+
+  async function loadLiveCampusData() {
+    if (!state.supabaseConfigured || !state.user?.isSupabase) return;
+    state.isLiveDataMode = true;
+    state.liveDataLoading = true;
+    state.liveDataError = "";
+    notify();
+
+    try {
+      const { reports, matches } = await fetchLiveCampusData(state.user.id, Boolean(state.user.isStaff));
+      state.reports = reports;
+      state.matches = matches;
+      state.selectedMatchId = matches[0]?.id || null;
+      state.liveDataLoading = false;
+      notify();
+    } catch (err) {
+      state.liveDataLoading = false;
+      state.liveDataError = err?.message || "Failed to load campus reports from Supabase.";
+      notify();
+    }
+  }
+
   async function initSupabase() {
     const callbackError = consumeOAuthCallbackError();
     if (callbackError) {
@@ -813,12 +841,24 @@ export function createStore() {
       if (profile) {
         state.user = profile;
         state.reviewerMode = Boolean(profile.isStaff);
+        await loadLiveCampusData();
+        realtimeChannel = await subscribeToLiveReports(() => loadLiveCampusData());
+      } else {
+        state.reports = [];
+        state.matches = [];
       }
       const supabase = await getSupabaseClient();
       if (supabase) {
         supabase.auth.onAuthStateChange(async (event, session) => {
           if (event === "SIGNED_OUT" || !session?.user) {
             state.user = null;
+            state.isLiveDataMode = false;
+            state.reports = [];
+            state.matches = [];
+            if (realtimeChannel) {
+              supabase.removeChannel(realtimeChannel).catch(() => {});
+              realtimeChannel = null;
+            }
             notify();
             return;
           }
@@ -826,7 +866,10 @@ export function createStore() {
           if (p) {
             state.user = p;
             state.reviewerMode = Boolean(p.isStaff);
-            notify();
+            await loadLiveCampusData();
+            if (!realtimeChannel) {
+              realtimeChannel = await subscribeToLiveReports(() => loadLiveCampusData());
+            }
           }
         });
       }
@@ -861,6 +904,7 @@ export function createStore() {
     markMatchReturned,
     markNotificationRead,
     markAllNotificationsRead,
+    loadLiveCampusData,
     resetDemoData
   };
 }

@@ -535,6 +535,9 @@ export function renderDashboardView(state) {
       <div class="hero-copy">
         <div style="display:flex; gap:0.5rem; flex-wrap:wrap; align-items:center;">
           <span class="badge badge-demo">🏫 ${escapeHtml(getCampusName(state.selectedCampus))}</span>
+          <span class="badge ${state.isLiveDataMode ? "badge-verified" : "badge-demo"}">
+            ${state.isLiveDataMode ? "🟢 Live Campus Database" : "🧪 Demo Sample Data"}
+          </span>
           <span class="live-indicator"><span class="live-dot" aria-hidden="true"></span> LIVE REAL-TIME RADAR</span>
         </div>
         <h1>Report an item &amp; uncover possible matches</h1>
@@ -564,6 +567,20 @@ export function renderDashboardView(state) {
         ${state.isScanning ? "📡 Scanning Campus..." : "📡 Run Live Scan"}
       </button>
     </div>
+
+    ${state.liveDataLoading ? `
+      <div class="callout callout-info" role="status">
+        <span>⏳</span>
+        <div><strong>Loading live campus reports...</strong> Syncing with Supabase database.</div>
+      </div>
+    ` : ""}
+
+    ${state.liveDataError ? `
+      <div class="callout callout-danger" role="alert" style="justify-content:space-between; align-items:center; flex-wrap:wrap;">
+        <div><strong>Sync Error:</strong> ${escapeHtml(state.liveDataError)}</div>
+        <button type="button" class="btn btn-ghost btn-sm" data-action="reload-live-data">Retry</button>
+      </div>
+    ` : ""}
 
     ${renderLocationRadarPanel(state, scopedReports)}
 
@@ -702,7 +719,11 @@ export function renderDashboardView(state) {
       ${filteredReports.length === 0 ? `
         <div class="callout callout-warning">
           <span>📂</span>
-          <div>No campus reports matched those filters.</div>
+          <div>
+            ${state.isLiveDataMode && state.reports.length === 0
+              ? "No live campus reports yet. Submit the first Lost or Found report above!"
+              : "No campus reports matched those filters."}
+          </div>
         </div>
       ` : `
         <div class="reports-grid">
