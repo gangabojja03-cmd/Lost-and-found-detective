@@ -118,8 +118,8 @@ document.addEventListener("click", (event) => {
       store.toggleTheme();
       break;
 
-    case "switch-auth-mode":
-      store.state.authMode = target.dataset.mode === "signup" ? "signup" : "signin";
+    case "switch-auth-tab":
+      store.state.authTab = target.dataset.tab === "phone" ? "phone" : "google";
       store.state.authError = "";
       store.state.authSuccess = "";
       renderApp();
@@ -282,16 +282,11 @@ document.addEventListener("click", (event) => {
 document.addEventListener("submit", (event) => {
   const form = event.target;
 
-  if (form.id === "email-auth-form") {
+  if (form.id === "google-login-form") {
     event.preventDefault();
-    const email = form.elements.email?.value || "";
-    const password = form.elements.password?.value || "";
-    const fullName = form.elements.fullName?.value || "";
-    if (store.state.authMode === "signup") {
-      store.signUpWithEmail(email, password, fullName);
-    } else {
-      store.loginWithEmail(email, password);
-    }
+    const email = form.elements.googleEmail?.value || "";
+    store.state.googleEmail = email;
+    store.loginDemoGoogle(email);
     return;
   }
 

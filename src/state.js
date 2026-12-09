@@ -8,10 +8,8 @@ import {
   getSupabaseClient,
   isSupabaseConfigured,
   sendPhoneOtpSupabase,
-  signInWithEmailSupabase,
   signInWithGoogleSupabase,
   signOutSupabase,
-  signUpWithEmailSupabase,
   submitVerificationResponsesSupabase,
   updateMatchDecisionSupabase,
   upsertHandoffSupabase,
@@ -106,11 +104,7 @@ export function createStore() {
     // Login UI state
     supabaseConfigured: false,
     providerStatus: { checked: false, googleEnabled: false, phoneEnabled: false, smsProvider: "" },
-    authMode: "signin", // "signin" | "signup"
-    authEmail: "",
-    authPassword: "",
-    authFullName: "",
-    authTab: "google", // legacy fallback
+    authTab: "google", // "google" | "phone"
     authLoading: false,
     authError: "",
     authSuccess: "",
@@ -208,130 +202,6 @@ export function createStore() {
         updateMatchDecisionSupabase(matchId, updated.verificationStatus, updated.reviewerNotes).catch(() => {});
       }
     }
-  }
-
-  async function loginWithEmail(emailInput, passwordInput) {
-    const email = (emailInput || "").trim();
-    const password = passwordInput || "";
-    state.authError = "";
-    state.authSuccess = "";
-    state.authEmail = email;
-
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      state.authError = "Please enter a valid email address.";
-      notify();
-      return;
-    }
-    if (password.length < 6) {
-      state.authError = "Password must be at least 6 characters.";
-      notify();
-      return;
-    }
-
-    if (state.supabaseConfigured) {
-      state.authLoading = true;
-      notify();
-      try {
-        await signInWithEmailSupabase(email, password);
-        const profile = await getActiveSessionProfile();
-        state.authLoading = false;
-        state.user = profile || {
-          id: "supabase-user",
-          name: email.split("@")[0],
-          identifier: email,
-          provider: "Email & Password (Supabase)",
-          role: "Student",
-          isSupabase: true
-        };
-        state.authPassword = "";
-        state.activeView = "dashboard";
-        notify();
-        window.scrollTo({ top: 0, behavior: "auto" });
-        showToast("Signed in via Supabase");
-      } catch (err) {
-        state.authLoading = false;
-        state.authError = err?.message || "Invalid email or password.";
-        notify();
-      }
-      return;
-    }
-
-    // Demo fallback when Supabase is not configured
-    state.authLoading = true;
-    notify();
-    setTimeout(() => {
-      state.authLoading = false;
-      state.user = {
-        id: "demo-user",
-        name: email.split("@")[0],
-        identifier: email,
-        provider: "Email & Password (Demo)",
-        role: "Student"
-      };
-      state.authPassword = "";
-      state.activeView = "dashboard";
-      notify();
-      window.scrollTo({ top: 0, behavior: "auto" });
-      showToast("Signed in (Demo Mode)");
-    }, 450);
-  }
-
-  async function signUpWithEmail(emailInput, passwordInput, fullNameInput = "") {
-    const email = (emailInput || "").trim();
-    const password = passwordInput || "";
-    const fullName = (fullNameInput || "").trim();
-    state.authError = "";
-    state.authSuccess = "";
-    state.authEmail = email;
-    state.authFullName = fullName;
-
-    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      state.authError = "Please enter a valid email address.";
-      notify();
-      return;
-    }
-    if (password.length < 6) {
-      state.authError = "Password must be at least 6 characters.";
-      notify();
-      return;
-    }
-
-    if (state.supabaseConfigured) {
-      state.authLoading = true;
-      notify();
-      try {
-        const data = await signUpWithEmailSupabase(email, password, fullName);
-        state.authLoading = false;
-        if (data?.session) {
-          const profile = await getActiveSessionProfile();
-          state.user = profile || {
-            id: data.user.id,
-            name: fullName || email.split("@")[0],
-            identifier: email,
-            provider: "Email & Password (Supabase)",
-            role: "Student",
-            isSupabase: true
-          };
-          state.authPassword = "";
-          state.activeView = "dashboard";
-          notify();
-          window.scrollTo({ top: 0, behavior: "auto" });
-          showToast("Account created & signed in!");
-        } else {
-          state.authSuccess = "Account created! Check your email inbox to confirm your address, then sign in.";
-          state.authMode = "signin";
-          state.authPassword = "";
-          notify();
-        }
-      } catch (err) {
-        state.authLoading = false;
-        state.authError = err?.message || "Could not create account.";
-        notify();
-      }
-      return;
-    }
-
-    await loginWithEmail(email, password);
   }
 
   async function loginDemoGoogle(emailInput) {
@@ -976,8 +846,6 @@ export function createStore() {
     setView,
     updateFilter,
     clearFilters,
-    loginWithEmail,
-    signUpWithEmail,
     loginDemoGoogle,
     sendDemoOtp,
     verifyDemoOtp,
